@@ -65,6 +65,15 @@ font.extents(of: glyph)           // outline box, y up
 
 Without a size, positions are in font units (`face.unitsPerEm` per em).
 
+To prepare glyphs before shaping, for example to rasterize an atlas, close a set of glyphs over
+the font's substitutions: shaping text made of their characters only uses glyphs in the result,
+whatever features are on.
+
+```swift
+let glyphs = Set("Hello, world".unicodeScalars.compactMap { font.glyph(for: $0) })
+face.substitutionClosure(of: glyphs)    // adds ligatures, alternates, small capitals...
+```
+
 ## Threading
 
 Faces and fonts are configured when they are made and are immutable afterwards, as HarfBuzz's own objects are once in use, so both are `Sendable` and can shape text from several threads at once. Each `shape` call uses its own buffer.
