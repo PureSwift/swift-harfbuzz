@@ -101,6 +101,20 @@ import Testing
         #expect(try Feature(tag: "kern", value: 0) == Feature("-kern"))
     }
 
+    @Test func closesOverSubstitutions() throws {
+        let font = try font()
+        let face = font.face
+        let characters = "0123456789/fi ".unicodeScalars.compactMap { font.glyph(for: $0) }
+        let closure = face.substitutionClosure(of: Set(characters))
+        #expect(closure.isSuperset(of: characters) && closure.count > characters.count)
+        // Whatever features shaping applies, it only uses glyphs in the closure.
+        for features in [[], ["frac"], ["tnum", "zero"], ["ss01", "cv05", "case"]] {
+            let shaped = font.shape("1/2 0 fi 10/3", features: features.compactMap { Feature($0) })
+            #expect(shaped.glyphs.allSatisfy { closure.contains($0.glyph) })
+        }
+        #expect(face.substitutionClosure(of: []).isEmpty)
+    }
+
     @Test func shapesFromSeveralThreads() async throws {
         let font = try font()
         let expected = font.shape("Concurrent shaping")
