@@ -1,0 +1,137 @@
+import CHarfBuzz
+
+/// An owned `hb_font_t`: a face at a size, with optional variation settings, ready to shape text.
+///
+/// The font is configured when it is made and doesn't change afterwards, so, like HarfBuzz's
+/// own fonts, it can shape text from several threads at once.
+public final class HarfBuzzFont: @unchecked Sendable {
+
+    let pointer: OpaquePointer
+
+    public let face: HarfBuzzFace
+
+    /// The em size positions are measured against: in pixels if a size was given, otherwise in
+    /// font units (``HarfBuzzFace/unitsPerEm``).
+    public let size: Float
+
+    /// Positions come from HarfBuzz in 26.6 fixed point at a pixel size, or in font units.
+    private let unitsPerPixel: Float
+
+    /// Makes a font from a face.
+    ///
+    /// - Parameters:
+    ///   - size: The em size in pixels; positions are reported in pixels at this size. Without
+    ///     it, positions are in font units.
+    ///   - variations: Coordinates on a variable font's axes, such as `["wght": 700]`. Axes
+    ///     left out keep their defaults, and values are clamped to each axis's range.
+    public init(face: HarfBuzzFace, size: Float? = nil, variations: [String: Float] = [:]) throws {
+        if let size {
+            guard size > 0, size.isFinite, size * 64 < Float(Int32.max) else { throw HarfBuzzError.invalidSize }
+        }
+        let settings = try variations.sorted { $0.key < $1.key }.map { tag, value in
+            hb_variation_t(tag: try Tag.value(tag), value: value)
+        }
+        guard let font = hb_font_create(face.pointer) else { throw HarfBuzzError.invalidFont }
+        if let size {
+            let scale = Int32((size * 64).rounded())
+            hb_font_set_scale(font, scale, scale)
+            unitsPerPixel = 64
+            self.size = size
+        } else {
+            unitsPerPixel = 1
+            self.size = Float(face.unitsPerEm)
+        }
+        if !settings.isEmpty {
+            hb_font_set_variations(font, settings, UInt32(settings.count))
+        }
+        hb_font_make_immutable(font)
+        self.pointer = font
+        self.face = face
+    }
+
+    deinit {
+        hb_font_destroy(pointer)
+    }
+
+    /// The glyph the font's character map gives a character, or `nil` if it has none.
+    public func glyph(for scalar: Unicode.Scalar) -> UInt32? {
+        var glyph: hb_codepoint_t = 0
+        return hb_font_get_nominal_glyph(pointer, scalar.value, &glyph) != 0 ? glyph : nil
+    }
+
+    /// A glyph's name from the font's `post` or `CFF` table, if it has one.
+    public func glyphName(for glyph: UInt32) -> String? {
+        var buffer = [CChar](repeating: 0, count: 128)
+        guard hb_font_get_glyph_name(pointer, glyph, &buffer, UInt32(buffer.count)) != 0 else { return nil }
+        return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    /// A glyph's horizontal advance without shaping, before kerning or other adjustments.
+    public func horizontalAdvance(of glyph: UInt32) -> Float {
+        Float(hb_font_get_glyph_h_advance(pointer, glyph)) / unitsPerPixel
+    }
+
+    /// The box around a glyph's outline, relative to its origin with y up, or `nil` for a glyph
+    /// the font has no outline data for.
+    public func extents(of glyph: UInt32) -> GlyphExtents? {
+        var extents = hb_glyph_extents_t()
+        guard hb_font_get_glyph_extents(pointer, glyph, &extents) != 0 else { return nil }
+        return GlyphExtents(xBearing: Float(extents.x_bearing) / unitsPerPixel,
+                            yBearing: Float(extents.y_bearing) / unitsPerPixel,
+                            width: Float(extents.width) / unitsPerPixel,
+                            height: Float(extents.height) / unitsPerPixel)
+    }
+
+    /// Shapes a run of text: chooses glyphs, applying ligatures, contextual forms and other
+    /// OpenType features, and positions them, applying kerning and mark placement.
+    ///
+    /// The run should share one direction, script and language; HarfBuzz guesses whichever of
+    /// them is `nil` from the text. Glyphs come back in visual order, left to right for
+    /// horizontal text, so right-to-left text has its first character last.
+    ///
+    /// - Parameter features: Features to turn on or off, such as `Feature("-liga")`; the
+    ///   shaper's defaults apply otherwise.
+    public func shape(_ text: String, features: [Feature] = [], direction: Direction? = nil,
+                      script: Script? = nil, language: Language? = nil) -> ShapedText {
+        guard let buffer = hb_buffer_create() else { return ShapedText(glyphs: [], direction: .leftToRight, script: .common) }
+        defer { hb_buffer_destroy(buffer) }
+        // UTF-8 input makes clusters byte offsets into the text.
+        var utf8 = Array(text.utf8CString.dropLast())
+        hb_buffer_add_utf8(buffer, &utf8, Int32(utf8.count), 0, Int32(utf8.count))
+        if let direction { hb_buffer_set_direction(buffer, direction.value) }
+        if let script { hb_buffer_set_script(buffer, script.value) }
+        if let language { hb_buffer_set_language(buffer, language.value) }
+        hb_buffer_guess_segment_properties(buffer)
+        let settings = features.map(\.cValue)
+        hb_shape(pointer, buffer, settings, UInt32(settings.count))
+
+        var count: UInt32 = 0
+        let infos = hb_buffer_get_glyph_infos(buffer, &count)
+        let positions = hb_buffer_get_glyph_positions(buffer, &count)
+        var glyphs: [ShapedGlyph] = []
+        glyphs.reserveCapacity(Int(count))
+        if let infos, let positions {
+            for index in 0 ..< Int(count) {
+                let position = positions[index]
+                glyphs.append(ShapedGlyph(
+                    glyph: infos[index].codepoint,
+                    cluster: Int(infos[index].cluster),
+                    xAdvance: Float(position.x_advance) / unitsPerPixel,
+                    yAdvance: Float(position.y_advance) / unitsPerPixel,
+                    xOffset: Float(position.x_offset) / unitsPerPixel,
+                    yOffset: Float(position.y_offset) / unitsPerPixel))
+            }
+        }
+        return ShapedText(glyphs: glyphs, direction: Direction(hb_buffer_get_direction(buffer)),
+                          script: Script(value: hb_buffer_get_script(buffer)))
+    }
+}
+
+/// The box around a glyph's outline: from its origin, `xBearing` across and `yBearing` up to
+/// the top-left corner; `height` is negative, as y runs up.
+public struct GlyphExtents: Hashable, Sendable {
+    public let xBearing: Float
+    public let yBearing: Float
+    public let width: Float
+    public let height: Float
+}
