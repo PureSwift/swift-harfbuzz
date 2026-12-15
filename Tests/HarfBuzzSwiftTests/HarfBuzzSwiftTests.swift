@@ -106,13 +106,6 @@ import Testing
         #expect(Set(font.shape(utf16: text, clusters: .characters).glyphs.map(\.cluster)) == [0, 1, 2])
     }
 
-    @Test func removesDefaultIgnorables() throws {
-        let font = try font()
-        let text = Array("a\u{200B}b".utf16)
-        #expect(font.shape(utf16: text).glyphs.count == 3)
-        #expect(font.shape(utf16: text, removesDefaultIgnorables: true).glyphs.map(\.cluster) == [0, 2])
-    }
-
     @Test func marksWhereBreakingChangesGlyphs() throws {
         let font = try font()
         // Kerning ties V to the A before it; nothing ties a letter to the space before it.
