@@ -82,6 +82,18 @@ public final class HarfBuzzFont: @unchecked Sendable {
                             height: Float(extents.height) / unitsPerPixel)
     }
 
+    /// Where a caret goes inside a ligature, between the characters it stands for, as the font's
+    /// `GDEF` table gives them: distances from the glyph's origin, along the direction of the text.
+    /// Empty for a glyph the font gives none for, even if it is a ligature.
+    public func ligatureCarets(of glyph: UInt32, direction: Direction = .leftToRight) -> [Float] {
+        let total = hb_ot_layout_get_ligature_carets(pointer, direction.value, glyph, 0, nil, nil)
+        guard total > 0 else { return [] }
+        var count = total
+        var carets = [hb_position_t](repeating: 0, count: Int(total))
+        hb_ot_layout_get_ligature_carets(pointer, direction.value, glyph, 0, &count, &carets)
+        return carets.prefix(Int(count)).map { Float($0) / unitsPerPixel }
+    }
+
     /// Shapes a run of text: chooses glyphs, applying ligatures, contextual forms and other
     /// OpenType features, and positions them, applying kerning and mark placement.
     ///
@@ -93,11 +105,38 @@ public final class HarfBuzzFont: @unchecked Sendable {
     ///   shaper's defaults apply otherwise.
     public func shape(_ text: String, features: [Feature] = [], direction: Direction? = nil,
                       script: Script? = nil, language: Language? = nil) -> ShapedText {
+        // UTF-8 input makes clusters byte offsets into the text.
+        let utf8 = Array(text.utf8CString.dropLast())
+        return shape(features: features, direction: direction, script: script, language: language) { buffer in
+            hb_buffer_add_utf8(buffer, utf8, Int32(utf8.count), 0, Int32(utf8.count))
+        }
+    }
+
+    /// Shapes part of a longer text held as UTF-16.
+    ///
+    /// The text around `range` isn't shaped, but HarfBuzz sees it, so a letter that joins the one
+    /// before or after the range takes the form it has in the whole text, as in Arabic. Clusters,
+    /// and the ranges of `features`, are UTF-16 offsets into `text`, not into `range`.
+    ///
+    /// The range should share one direction, script and language, as in
+    /// ``shape(_:features:direction:script:language:)``, and glyphs come back in visual order.
+    ///
+    /// - Parameter range: The part to shape, which must lie within `text`; all of it by default.
+    public func shape(utf16 text: [UInt16], range: Range<Int>? = nil, features: [Feature] = [],
+                      direction: Direction? = nil, script: Script? = nil, language: Language? = nil) -> ShapedText {
+        let range = range ?? text.indices
+        precondition(range.lowerBound >= 0 && range.upperBound <= text.count, "The range is outside the text")
+        return shape(features: features, direction: direction, script: script, language: language) { buffer in
+            hb_buffer_add_utf16(buffer, text, Int32(text.count), UInt32(range.lowerBound), Int32(range.count))
+        }
+    }
+
+    /// Shapes the text `add` puts in a buffer.
+    private func shape(features: [Feature], direction: Direction?, script: Script?, language: Language?,
+                       add: (OpaquePointer) -> Void) -> ShapedText {
         guard let buffer = hb_buffer_create() else { return ShapedText(glyphs: [], direction: .leftToRight, script: .common) }
         defer { hb_buffer_destroy(buffer) }
-        // UTF-8 input makes clusters byte offsets into the text.
-        var utf8 = Array(text.utf8CString.dropLast())
-        hb_buffer_add_utf8(buffer, &utf8, Int32(utf8.count), 0, Int32(utf8.count))
+        add(buffer)
         if let direction { hb_buffer_set_direction(buffer, direction.value) }
         if let script { hb_buffer_set_script(buffer, script.value) }
         if let language { hb_buffer_set_language(buffer, language.value) }
@@ -113,13 +152,15 @@ public final class HarfBuzzFont: @unchecked Sendable {
         if let infos, let positions {
             for index in 0 ..< Int(count) {
                 let position = positions[index]
+                let flags = hb_glyph_info_get_glyph_flags(infos + index)
                 glyphs.append(ShapedGlyph(
                     glyph: infos[index].codepoint,
                     cluster: Int(infos[index].cluster),
                     xAdvance: Float(position.x_advance) / unitsPerPixel,
                     yAdvance: Float(position.y_advance) / unitsPerPixel,
                     xOffset: Float(position.x_offset) / unitsPerPixel,
-                    yOffset: Float(position.y_offset) / unitsPerPixel))
+                    yOffset: Float(position.y_offset) / unitsPerPixel,
+                    isUnsafeToBreak: flags.rawValue & HB_GLYPH_FLAG_UNSAFE_TO_BREAK.rawValue != 0))
             }
         }
         return ShapedText(glyphs: glyphs, direction: Direction(hb_buffer_get_direction(buffer)),
