@@ -97,6 +97,15 @@ import Testing
         #expect(middle.map(\.glyph) != font.shape("ب").glyphs.map(\.glyph))
     }
 
+    @Test func tracesMarksToTheirCharacters() throws {
+        let font = try HarfBuzzFont(face: HarfBuzzFace(path: Self.arabic), size: 32)
+        // Beh, fatha, beh: the fatha shares the first beh's cluster unless asked for its own.
+        let text = Array("\u{628}\u{64E}\u{628}".utf16)
+        #expect(Set(font.shape(utf16: text).glyphs.map(\.cluster)) == [0, 2])
+        #expect(Set(font.shape(utf16: text, clusters: .monotoneCharacters).glyphs.map(\.cluster)) == [0, 1, 2])
+        #expect(Set(font.shape(utf16: text, clusters: .characters).glyphs.map(\.cluster)) == [0, 1, 2])
+    }
+
     @Test func marksWhereBreakingChangesGlyphs() throws {
         let font = try font()
         // Kerning ties V to the A before it; nothing ties a letter to the space before it.

@@ -40,6 +40,29 @@ public struct ShapedGlyph: Hashable, Sendable {
     public let isUnsafeToBreak: Bool
 }
 
+/// How finely shaping traces glyphs back to characters, in ``ShapedGlyph/cluster``.
+public enum ClusterLevel: Hashable, Sendable {
+
+    /// A base and its marks share a cluster, and clusters never go backward along the text's
+    /// direction, so a cluster's glyphs are together.
+    case graphemes
+
+    /// A mark has a cluster of its own, and clusters never go backward.
+    case monotoneCharacters
+
+    /// Each glyph has the cluster of the first character it was made from, even where shaping
+    /// moved it, as a Devanagari vowel sign goes before its consonant. Clusters can go backward.
+    case characters
+
+    var value: hb_buffer_cluster_level_t {
+        switch self {
+        case .graphemes: HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES
+        case .monotoneCharacters: HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS
+        case .characters: HB_BUFFER_CLUSTER_LEVEL_CHARACTERS
+        }
+    }
+}
+
 /// The direction text runs in.
 public enum Direction: Hashable, Sendable {
     case leftToRight
