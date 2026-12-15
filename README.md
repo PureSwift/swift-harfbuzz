@@ -47,6 +47,8 @@ part.glyphs[0].cluster           // 7
 part.glyphs[1].isUnsafeToBreak   // true: breaking a line between A and V would lose their kerning
 ```
 
+A base and its marks share a cluster; `clusters: .characters` traces each glyph to its own character. `removesDefaultIgnorables: true` leaves out the empty glyphs of zero-width characters.
+
 `ligatureCarets(of:)` gives the places a caret goes inside a ligature, where the font has them.
 
 OpenType features use the same syntax as CSS `font-feature-settings`:
