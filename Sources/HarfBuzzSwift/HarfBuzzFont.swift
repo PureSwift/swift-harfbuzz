@@ -121,12 +121,21 @@ public final class HarfBuzzFont: @unchecked Sendable {
     /// The range should share one direction, script and language, as in
     /// ``shape(_:features:direction:script:language:)``, and glyphs come back in visual order.
     ///
-    /// - Parameter range: The part to shape, which must lie within `text`; all of it by default.
+    /// - Parameters:
+    ///   - range: The part to shape, which must lie within `text`; all of it by default.
+    ///   - clusters: How finely glyphs are traced back to characters.
+    ///   - removesDefaultIgnorables: Leaves out the glyphs of characters that show nothing, such as
+    ///     zero-width spaces and joiners, which otherwise come back as spaces with no advance.
     public func shape(utf16 text: [UInt16], range: Range<Int>? = nil, features: [Feature] = [],
-                      direction: Direction? = nil, script: Script? = nil, language: Language? = nil) -> ShapedText {
+                      direction: Direction? = nil, script: Script? = nil, language: Language? = nil,
+                      clusters: ClusterLevel = .graphemes, removesDefaultIgnorables: Bool = false) -> ShapedText {
         let range = range ?? text.indices
         precondition(range.lowerBound >= 0 && range.upperBound <= text.count, "The range is outside the text")
         return shape(features: features, direction: direction, script: script, language: language) { buffer in
+            hb_buffer_set_cluster_level(buffer, clusters.value)
+            if removesDefaultIgnorables {
+                hb_buffer_set_flags(buffer, HB_BUFFER_FLAG_REMOVE_DEFAULT_IGNORABLES)
+            }
             hb_buffer_add_utf16(buffer, text, Int32(text.count), UInt32(range.lowerBound), Int32(range.count))
         }
     }
