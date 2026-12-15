@@ -24,14 +24,20 @@ public struct ShapedGlyph: Hashable, Sendable {
     /// The glyph's index in the font (not a character).
     public let glyph: UInt32
 
-    /// The UTF-8 offset in the text of the first character this glyph came from. Glyphs from
-    /// one cluster, such as a ligature or a base with its marks, share it.
+    /// The offset in the text of the first character this glyph came from: in UTF-8 for text
+    /// shaped from a `String`, in UTF-16 for text shaped from UTF-16. Glyphs from one cluster,
+    /// such as a ligature or a base with its marks, share it.
     public let cluster: Int
 
     public let xAdvance: Float
     public let yAdvance: Float
     public let xOffset: Float
     public let yOffset: Float
+
+    /// Whether breaking the text before this glyph's cluster would change the glyphs on either
+    /// side, as inside an Arabic word or a kerned pair. A line broken there needs both sides
+    /// shaped again; elsewhere the glyphs can be split as they are.
+    public let isUnsafeToBreak: Bool
 }
 
 /// The direction text runs in.
@@ -126,7 +132,7 @@ public struct Feature: Hashable, Sendable, CustomStringConvertible {
     /// the alternate's number.
     public let value: UInt32
 
-    /// The UTF-8 range of the text it applies to; the whole run by default.
+    /// The range of the text it applies to, in the offsets clusters have; the whole run by default.
     public let range: Range<Int>?
 
     // `HB_FEATURE_GLOBAL_START` and `HB_FEATURE_GLOBAL_END`, macros Swift doesn't import.
