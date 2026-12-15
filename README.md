@@ -38,6 +38,17 @@ let turkish = font.shape("ı", language: Language("tr"))
 let vertical = font.shape("縦書き", direction: .topToBottom)
 ```
 
+To lay out a longer text, shape it as UTF-16, a range at a time. Letters at the ends of a range still join the text around it, and clusters are UTF-16 offsets into the whole text:
+
+```swift
+let text = Array("Hello, AV!".utf16)
+let part = font.shape(utf16: text, range: 7 ..< 9)
+part.glyphs[0].cluster           // 7
+part.glyphs[1].isUnsafeToBreak   // true: breaking a line between A and V would lose their kerning
+```
+
+`ligatureCarets(of:)` gives the places a caret goes inside a ligature, where the font has them.
+
 OpenType features use the same syntax as CSS `font-feature-settings`:
 
 ```swift
@@ -84,4 +95,4 @@ Faces and fonts are configured when they are made and are immutable afterwards, 
 swift test --sanitize=address --disable-xctest
 ```
 
-The tests use Inter (SIL Open Font License, see `Tests/HarfBuzzSwiftTests/Resources/Inter-OFL.txt`).
+The tests use Inter and a subset of Noto Sans Arabic (SIL Open Font License, see `Inter-OFL.txt` and `NotoSansArabic-OFL.txt` in `Tests/HarfBuzzSwiftTests/Resources`).
